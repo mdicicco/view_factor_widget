@@ -134,6 +134,11 @@ class Polygon(Shape):
         if total_length == 0:
             return []
         
+        # The winding order says which side of every edge is outside. Pointing
+        # away from the center instead fails on the inner edges of concave shapes.
+        signed_area = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in edges)
+        outward = 1.0 if signed_area > 0 else -1.0
+        
         points = []
         for _ in range(num_points):
             target_dist = random.uniform(0, total_length)
@@ -149,17 +154,8 @@ class Polygon(Shape):
                     dy = end[1] - start[1]
                     length = math.sqrt(dx*dx + dy*dy)
                     if length > 0:
-                        nx = -dy / length
-                        ny = dx / length
-                        
-                        cx = sum(v[0] for v in self.vertices) / len(self.vertices)
-                        cy = sum(v[1] for v in self.vertices) / len(self.vertices)
-                        
-                        to_point_x = px - cx
-                        to_point_y = py - cy
-                        
-                        if nx * to_point_x + ny * to_point_y < 0:
-                            nx, ny = -nx, -ny
+                        nx = outward * dy / length
+                        ny = -outward * dx / length
                         
                         points.append(((px, py), (nx, ny)))
                     break
@@ -582,6 +578,15 @@ def line_segment_intersection(p1: Tuple[float, float], p2: Tuple[float, float],
     return None
 
 
+def random_diffuse_angle() -> float:
+    """
+    Random ray angle from the surface normal for a diffuse (Lambertian) emitter.
+    Intensity falls off with the cosine of the angle, so in 2D it is sin(angle)
+    that is uniform, not the angle itself.
+    """
+    return math.asin(random.uniform(-1.0, 1.0))
+
+
 def cast_ray(origin: Tuple[float, float], direction: Tuple[float, float],
              source_shape: Shape, target_shape: Shape) -> Tuple[str, Optional[Tuple[float, float]]]:
     """
@@ -631,7 +636,7 @@ def compute_view_factor_single(shape1: Shape, shape2: Shape,
     
     for (px, py), (nx, ny) in points_1:
         for _ in range(num_rays):
-            angle = random.uniform(-math.pi/2, math.pi/2)
+            angle = random_diffuse_angle()
             cos_a, sin_a = math.cos(angle), math.sin(angle)
             dx = nx * cos_a - ny * sin_a
             dy = nx * sin_a + ny * cos_a
@@ -662,7 +667,7 @@ def compute_view_factor_single(shape1: Shape, shape2: Shape,
     
     for (px, py), (nx, ny) in points_2:
         for _ in range(num_rays):
-            angle = random.uniform(-math.pi/2, math.pi/2)
+            angle = random_diffuse_angle()
             cos_a, sin_a = math.cos(angle), math.sin(angle)
             dx = nx * cos_a - ny * sin_a
             dy = nx * sin_a + ny * cos_a
@@ -1090,11 +1095,9 @@ class ViewFactorApp:
             else:
                 color = RAY_SPACE
             
-            # Clip to canvas area (but allow full height)
-            end_x = max(0, min(CANVAS_SIZE, end[0]))
-            end_y = max(0, min(SCREEN_HEIGHT, end[1]))
-            
-            pygame.draw.line(s, color, start, (end_x, end_y), 1)
+            # The surface clips the line at the canvas edge. Clamping the end
+            # point instead would bend rays that leave the canvas.
+            pygame.draw.line(s, color, start, end, 1)
         
         self.screen.blit(s, (0, 0))
     
